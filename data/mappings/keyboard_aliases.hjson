@@ -1200,6 +1200,9 @@
     "navi10": {
         "target": "keyhive/navi10"
     },
+    "nayu/realball": {
+        "target": "nayu/realball/standard"
+    },
     "nebula12": {
         "target": "spaceholdings/nebula12"
     },

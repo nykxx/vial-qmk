@@ -1,0 +1,98 @@
+name: Realball firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "照合のみの場合は空欄。下書きを作成する場合はバージョンを入力（例 1.0.0）"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: realball-${{ inputs.version || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Validate version and prepare dependencies
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a version like 1.0.0 or an empty string"
+            exit 1
+          fi
+          git submodule update --init --depth 1 lib/chibios lib/chibios-contrib lib/lufa lib/pico-sdk lib/printf
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install QMK and Arm GNU Toolchain
+        run: |
+          python -m pip install qmk==1.2.0 -r requirements.txt
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o arm.tar.xz 'https://gitlab.arm.com/api/v4/projects/tooling%2Fgnu-toolchains-for-arm/packages/generic/gnu-toolchain/15.3.rel2/arm-gnu-toolchain-15.3.rel2-x86_64-arm-none-eabi.tar.xz'
+          echo '463df9665c246fa13bab2102115bbf83440661b6eb70b44f3dfd4712ca30037a  arm.tar.xz' | sha256sum -c -
+          mkdir arm
+          tar -xJf arm.tar.xz -C arm --strip-components=1
+          echo "$RUNNER_TEMP/arm/bin" >> "$GITHUB_PATH"
+
+      - name: Build both models and compare with the local reference
+        id: build
+        run: |
+          arm-none-eabi-gcc --version
+          bash firmware/build-realball.sh verify
+          cat firmware/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: realball-firmware
+          path: |
+            ${{ steps.build.outputs.directory }}/*.uf2
+            ${{ steps.build.outputs.directory }}/SHA256SUMS
+          if-no-files-found: error
+          include-hidden-files: true
+
+  draft:
+    needs: build
+    if: inputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: realball-firmware
+
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          tag="realball-v$VERSION"
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$existing"; then
+            echo "::error::Tag $tag already exists"
+            exit 1
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "Realball $VERSION" \
+            --notes "LED なしは Standard（standard）、LED 付きは RGB（rgb）の UF2 を左右両方に書き込んでください。
+
+          [書き込み手順と実機確認状況]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/firmware/README.md)" \
+            nayu_realball_standard_vial.uf2 nayu_realball_rgb_vial.uf2 SHA256SUMS
