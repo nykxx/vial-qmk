@@ -172,11 +172,15 @@ bool matrix_scan_custom(matrix_row_t current_matrix[]) {
     // 起動・再校正の直後 EC_CALIBRATION_DELAY_MS の間は、手が離れるのを待つ期間。
     // raw（診断用）だけ更新し、基準値の測定と押下判定はしない。
     bool ready_to_sample = config_loaded && timer_elapsed32(calibration_start) >= EC_CALIBRATION_DELAY_MS;
+    // 同じ行のキーを押すと、押していないキーの raw が下がる。その値へ基準値が追従すると、
+    // 離したときに押下と誤判定するため、この手のどれかを押している間は追従を止める。
+    bool track = true;
+    for (uint8_t k = 0; k < EC_KEYS; ++k) track &= !keys[k].pressed;
     for (uint8_t k = 0; k < EC_KEYS; ++k) {
         uint8_t row = k / MATRIX_COLS, col = k % MATRIX_COLS;
         uint16_t raw;
         if (read_key(row, col, &raw)) {
-            if (ready_to_sample) ec_key_sample(&keys[k], raw, config.press[k], config.release[k]);
+            if (ready_to_sample) ec_key_sample(&keys[k], raw, config.press[k], config.release[k], track);
 #if REALBALL_EC_DIAGNOSTICS
             else keys[k].raw = raw;
 #endif

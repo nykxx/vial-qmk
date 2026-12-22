@@ -32,4 +32,8 @@
 
 // LED 付き電極基板は片面電極で、標準版の両面電極と容量が変わる。保存済み EC 閾値を引き継がない。
 #undef EECONFIG_KB_DATA_VERSION
-#define EECONFIG_KB_DATA_VERSION 0x52420301
+#define EECONFIG_KB_DATA_VERSION 0x52420302
+
+// 実測した押下時の差分（約740〜1200）に合わせ、標準版の 180/90 より誤判定への余裕を広げる。
+#define EC_DEFAULT_PRESS 300
+#define EC_DEFAULT_RELEASE 150
